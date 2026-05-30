@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deadline Heatmap — Grist Widget</title>
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:      #0f1923;
+  --surface: #172130;
+  --card:    #1e2d3e;
+  --border:  #2a3d52;
+  --text:    #d4e0ec;
+  --muted:   #5a7a94;
+  --accent:  #3a9bd5;
+  --mono:    'Space Mono', monospace;
+  --sans:    'DM Sans', sans-serif;
+
+  /* Cell colors by status priority */
+  --c-empty:    #1e2d3e;
+  --c-complete: #1a5c35;
+  --c-waiting:  #1a4a6e;
+  --c-incomplete:#7a5500;
+  --c-urgent:   #7a1a1a;
+  --c-today-ring: #3a9bd5;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+
+/* ── Top bar ───────────────────────────── */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.topbar-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.nav-btn {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  width: 26px; height: 26px;
+  border-radius: 4px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 14px;
+  transition: background .15s;
+}
+.nav-btn:hover { background: var(--border); }
+
+.year-label {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 52px;
+  text-align: center;
+}
+
+.filter-group {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.filter-select {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: var(--sans);
+  outline: none;
+}
+.stat-pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* ── Month labels row ─────────────────── */
+.months-row {
+  padding: 6px 14px 0;
+  flex-shrink: 0;
+}
+
+/* ── Calendar grid ────────────────────── */
+.cal-wrap {
+  flex: 1;
+  overflow: hidden;
+  padding: 4px 14px 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.grid-outer {
+  display: flex;
+  gap: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.day-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 0px;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+.day-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  height: var(--cell-h);
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.weeks-row {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  overflow: hidden;
+  align-items: flex-start;
+}
+
+.week-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 8px;
+}
+
+.day-cell {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 2px;
+  cursor: pointer;
+  position: relative;
+  transition: transform .1s, box-shadow .1s;
+  flex-shrink: 0;
+}
+.day-cell:hover {
+  transform: scale(1.25);
+  z-index: 10;
+  box-shadow: 0 2px 8px rgba(0,0,0,.6);
+}
+.day-cell.today {
+  outline: 2px solid var(--c-today-ring);
+  outline-offset: 1px;
+}
+.day-cell.future-month { opacity: .3; }
+
+/* Status colors */
+.day-cell[data-status="empty"]      { background: var(--c-empty); }
+.day-cell[data-status="complete"]   { background: #155d31; }
+.day-cell[data-status="complete2"]  { background: #1a7a40; }
+.day-cell[data-status="complete3"]  { background: #1e9650; }
+.day-cell[data-status="waiting"]    { background: #164069; }
+.day-cell[data-status="waiting2"]   { background: #1b5491; }
+.day-cell[data-status="incomplete"] { background: #7a5500; }
+.day-cell[data-status="incomplete2"]{ background: #a07000; }
+.day-cell[data-status="incomplete3"]{ background: #c98a00; }
+.day-cell[data-status="urgent"]     { background: #7a1a1a; }
+.day-cell[data-status="urgent2"]    { background: #a02020; }
+.day-cell[data-status="urgent3"]    { background: #c83030; }
+.day-cell[data-status="overdue"]    { background: #991515; }
+
+/* ── Month labels ─────────────────────── */
+.month-labels-row {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 4px;
+  padding-left: 28px;
+}
+.month-lbl {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* ── Legend ───────────────────────────── */
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+}
+.leg-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.leg-dot {
+  width: 10px; height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.leg-scale {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: auto;
+}
+.leg-scale span { font-size: 9px; }
+.leg-sq { width: 9px; height: 9px; border-radius: 1px; }
+
+/* ── Popup ────────────────────────────── */
+#popup {
+  position: fixed;
+  display: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  min-width: 200px;
+  max-width: 280px;
+  z-index: 100;
+  box-shadow: 0 8px 24px rgba(0,0,0,.6);
+  pointer-events: none;
+}
+.popup-date {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.popup-item {
+  font-size: 11px;
+  padding: 3px 0;
+  border-bottom: 1px solid #253545;
+  line-height: 1.35;
+  color: var(--text);
+}
+.popup-item:last-child { border-bottom: none; }
+.popup-status {
+  display: inline-block;
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-family: var(--mono);
+  margin-top: 2px;
+}
+.ps-complete   { background: #1a5c35; color: #7ae0a8; }
+.ps-incomplete { background: #7a5500; color: #ffd060; }
+.ps-urgent     { background: #7a1a1a; color: #ffaaaa; }
+.ps-waiting    { background: #164069; color: #7acfff; }
+.ps-other      { background: #2a3d52; color: #8aa8c0; }
+
+/* ── Loading ──────────────────────────── */
+#loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="topbar-title">Deadline Heatmap</span>
+  <div style="width:1px;height:16px;background:var(--border);margin:0 2px"></div>
+  <button class="nav-btn" onclick="shiftYear(-1)">◀</button>
+  <span class="year-label" id="year-label">2025</span>
+  <button class="nav-btn" onclick="shiftYear(1)">▶</button>
+  <button class="nav-btn" onclick="jumpToday()" title="Jump to today" style="width:auto;padding:0 8px;font-size:11px;font-family:var(--mono)">Today</button>
+  <div class="filter-group">
+    <select class="filter-select" id="assignee-filter" onchange="render()">
+      <option value="">All assignees</option>
+    </select>
+    <span class="stat-pill" id="stat-pill">— deadlines</span>
+  </div>
+</div>
+
+<div id="loading">Loading data…</div>
+
+<div id="cal-root" style="display:none;flex:1;display:none;flex-direction:column;overflow:hidden">
+  <div class="month-labels-row" id="month-labels"></div>
+  <div class="cal-wrap">
+    <div class="grid-outer">
+      <div class="day-labels" id="day-labels"></div>
+      <div class="weeks-row" id="weeks-row"></div>
+    </div>
+  </div>
+  <div class="legend" id="legend">
+    <div class="leg-item"><div class="leg-dot" style="background:#1e9650"></div> Complete</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#1b5491"></div> Waiting/Ready</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#c98a00"></div> Incomplete</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#c83030"></div> Needs Attention</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#991515"></div> Overdue</div>
+    <div class="leg-scale">
+      <span>Few</span>
+      <div class="leg-sq" style="background:#7a5500;opacity:.4"></div>
+      <div class="leg-sq" style="background:#a07000;opacity:.7"></div>
+      <div class="leg-sq" style="background:#c98a00"></div>
+      <span>Many</span>
+    </div>
+  </div>
+</div>
+
+<div id="popup">
+  <div class="popup-date" id="popup-date"></div>
+  <div id="popup-items"></div>
+</div>
+
+<script>
+// ── State ───────────────────────────────────────────────────
+let allRecords   = [];
+let viewYear     = new Date().getFullYear();
+let assigneeFilter = '';
+
+const TODAY = new Date(); TODAY.setHours(0,0,0,0);
+
+// ── Date helpers ────────────────────────────────────────────
+function toYMD(v) {
+  if (!v && v !== 0) return null;
+  let d;
+  if (typeof v === 'number') d = new Date(v * 1000);
+  else d = new Date(v);
+  if (isNaN(d)) return null;
+  return d.toISOString().split('T')[0];
+}
+
+function ymd(d) { return d.toISOString().split('T')[0]; }
+
+function addDays(d, n) {
+  const r = new Date(d); r.setDate(r.getDate() + n); return r;
+}
+
+// ── Status → priority + color key ───────────────────────────
+function statusKey(status, dueDate) {
+  const s = (status || '').toUpperCase().trim();
+  const dueDateObj = dueDate ? new Date(dueDate + 'T00:00:00') : null;
+  const overdue    = dueDateObj && dueDateObj < TODAY;
+
+  if (s === 'NEEDS ATTENTION!' || s === 'NEEDS ATTENTION') return 'urgent';
+  if (s === 'COMPLETE' || s === 'COMPLETED')               return 'complete';
+  if (s === 'CANCELLED' || s === 'CANCELED')               return 'complete';
+  if (s === 'WAITING' || s === 'READY' || s === 'REQUESTED') return 'waiting';
+  if (s === 'INCOMPLETE') return overdue ? 'overdue' : 'incomplete';
+  return overdue ? 'overdue' : 'incomplete';
+}
+
+const STATUS_PRIORITY = { overdue:5, urgent:4, incomplete:3, waiting:2, complete:1 };
+
+function worstStatus(items) {
+  let worst = 'empty', wPri = 0;
+  for (const it of items) {
+    const k = statusKey(it.status, it.due_date);
+    if ((STATUS_PRIORITY[k] || 0) > wPri) { worst = k; wPri = STATUS_PRIORITY[k]; }
+  }
+  return worst;
+}
+
+function scaleStatus(base, count) {
+  if (base === 'empty') return 'empty';
+  if (count >= 5) return base + '3';
+  if (count >= 2) return base + '2';
+  return base;
+}
+
+// ── Build day → items map ────────────────────────────────────
+function buildMap(records) {
+  const map = {};
+  for (const r of records) {
+    if (!r.due_date) continue;
+    if (assigneeFilter && r.assigned_to !== assigneeFilter) continue;
+    const d = toYMD(r.due_date);
+    if (!d) continue;
+    if (!map[d]) map[d] = [];
+    map[d].push(r);
+  }
+  return map;
+}
+
+// ── Render ───────────────────────────────────────────────────
+function render() {
+  assigneeFilter = document.getElementById('assignee-filter').value;
+
+  // Find start of week containing Jan 1 of viewYear
+  const jan1 = new Date(viewYear, 0, 1);
+  // Start from Sunday of the week containing Jan 1
+  const startDay = new Date(jan1);
+  startDay.setDate(jan1.getDate() - jan1.getDay());
+
+  // Build 53 weeks (371 days) from startDay
+  const weeks = [];
+  let cur = new Date(startDay);
+  for (let w = 0; w < 53; w++) {
+    const week = [];
+    for (let d = 0; d < 7; d++) {
+      week.push(new Date(cur));
+      cur = addDays(cur, 1);
+    }
+    weeks.push(week);
+  }
+
+  const map = buildMap(allRecords);
+
+  // Count visible deadlines in this year
+  let yearCount = 0;
+  for (const [d, items] of Object.entries(map)) {
+    if (d.startsWith(viewYear + '')) yearCount += items.length;
+  }
+  document.getElementById('stat-pill').textContent =
+    yearCount + ' deadline' + (yearCount !== 1 ? 's' : '') + ' in ' + viewYear;
+
+  // Year label
+  document.getElementById('year-label').textContent = viewYear;
+
+  // ── Month labels ──────────────────────────
+  const mlRow = document.getElementById('month-labels');
+  mlRow.innerHTML = '';
+  // We need one span per week column; label the first week of each month
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  let lastMonth = -1;
+  for (let w = 0; w < 53; w++) {
+    const span = document.createElement('span');
+    span.className = 'month-lbl';
+    span.style.flex = '1';
+    const firstDay = weeks[w][0];
+    if (firstDay.getMonth() !== lastMonth && firstDay.getFullYear() === viewYear) {
+      span.textContent = MONTHS[firstDay.getMonth()];
+      lastMonth = firstDay.getMonth();
+    }
+    mlRow.appendChild(span);
+  }
+
+  // ── Day labels ────────────────────────────
+  const dlEl = document.getElementById('day-labels');
+  dlEl.innerHTML = '';
+  const DAY_ABBR = ['S','M','T','W','T','F','S'];
+  for (let d = 0; d < 7; d++) {
+    const div = document.createElement('div');
+    div.className = 'day-label';
+    div.style.height = ''; // will be set by CSS via aspect-ratio trick
+    div.textContent = (d % 2 === 1) ? DAY_ABBR[d] : '';
+    dlEl.appendChild(div);
+  }
+
+  // ── Weeks ─────────────────────────────────
+  const weeksEl = document.getElementById('weeks-row');
+  weeksEl.innerHTML = '';
+
+  for (let w = 0; w < 53; w++) {
+    const col = document.createElement('div');
+    col.className = 'week-col';
+
+    for (let d = 0; d < 7; d++) {
+      const date = weeks[w][d];
+      const dateStr = ymd(date);
+      const items   = map[dateStr] || [];
+      const inYear  = date.getFullYear() === viewYear;
+      const isToday = dateStr === ymd(TODAY);
+
+      const worst  = items.length ? worstStatus(items) : 'empty';
+      const scaled = inYear ? scaleStatus(worst, items.length) : 'empty';
+
+      const cell = document.createElement('div');
+      cell.className = 'day-cell' +
+        (isToday ? ' today' : '') +
+        (!inYear ? ' future-month' : '');
+      cell.dataset.status = scaled;
+      cell.dataset.date   = dateStr;
+      cell.dataset.count  = items.length;
+      cell.title = dateStr;
+
+      cell.addEventListener('mouseenter', e => showPopup(e, dateStr, items));
+      cell.addEventListener('mouseleave', hidePopup);
+      cell.addEventListener('click', () => {
+        if (items.length && items[0]._rowId != null) {
+          grist.setCursorPos({ rowId: items[0]._rowId });
+        }
+      });
+
+      col.appendChild(cell);
+    }
+    weeksEl.appendChild(col);
+  }
+
+  document.getElementById('cal-root').style.display = 'flex';
+}
+
+// ── Popup ────────────────────────────────────────────────────
+function showPopup(e, dateStr, items) {
+  const pop = document.getElementById('popup');
+  const d   = new Date(dateStr + 'T00:00:00');
+  document.getElementById('popup-date').textContent =
+    d.toLocaleDateString('en-US', { weekday:'short', month:'long', day:'numeric', year:'numeric' });
+
+  let html = '';
+  if (!items.length) {
+    html = '<div style="font-size:11px;color:var(--muted)">No deadlines</div>';
+  } else {
+    const sorted = [...items].sort((a,b) =>
+      (STATUS_PRIORITY[statusKey(b.status,b.due_date)]||0) -
+      (STATUS_PRIORITY[statusKey(a.status,a.due_date)]||0));
+    for (const it of sorted.slice(0, 8)) {
+      const sk  = statusKey(it.status, it.due_date);
+      const cls = { urgent:'ps-urgent', overdue:'ps-urgent',
+                    incomplete:'ps-incomplete', waiting:'ps-waiting',
+                    complete:'ps-complete' }[sk] || 'ps-other';
+      const s   = (it.status || '').replace('NEEDS ATTENTION!','⚠ URGENT');
+      html += `<div class="popup-item">
+        ${it.label || it.deadline_name || 'Deadline'}
+        ${it.assigned_to ? `<br><span style="font-size:9px;color:var(--muted)">${it.assigned_to}</span>` : ''}
+        <br><span class="popup-status ${cls}">${s || 'Unknown'}</span>
+      </div>`;
+    }
+    if (items.length > 8) {
+      html += `<div style="font-size:10px;color:var(--muted);padding-top:4px">+${items.length-8} more</div>`;
+    }
+  }
+  document.getElementById('popup-items').innerHTML = html;
+
+  const rect = e.target.getBoundingClientRect();
+  let left = rect.right + 8;
+  let top  = rect.top;
+  if (left + 290 > window.innerWidth) left = rect.left - 290;
+  if (top  + 200 > window.innerHeight) top = window.innerHeight - 210;
+
+  pop.style.left    = left + 'px';
+  pop.style.top     = top + 'px';
+  pop.style.display = 'block';
+}
+
+function hidePopup() {
+  document.getElementById('popup').style.display = 'none';
+}
+
+// ── Navigation ───────────────────────────────────────────────
+function shiftYear(d) { viewYear += d; render(); }
+function jumpToday()  { viewYear = TODAY.getFullYear(); render(); }
+
+// ── Assignee filter population ───────────────────────────────
+function buildAssigneeFilter(records) {
+  const names = [...new Set(records.map(r => r.assigned_to).filter(Boolean))].sort();
+  const sel   = document.getElementById('assignee-filter');
+  // Keep first option
+  while (sel.options.length > 1) sel.remove(1);
+  names.forEach(n => {
+    const opt = document.createElement('option');
+    opt.value = opt.textContent = n;
+    sel.appendChild(opt);
+  });
+}
+
+// ── Grist integration ─────────────────────────────────────────
+grist.ready({
+  columns: [
+    { name:'due_date',     title:'Due Date',    type:'Date', optional:false },
+    { name:'label',        title:'Deadline Name',type:'Text', optional:true },
+    { name:'status',       title:'Status',      type:'Text', optional:true },
+    { name:'assigned_to',  title:'Assigned To', type:'Text', optional:true },
+  ],
+  requiredAccess: 'read table',
+});
+
+grist.onRecords(function(records, mappings) {
+  document.getElementById('loading').style.display = 'none';
+  allRecords = (grist.mapColumnNames(records, mappings) || records).map((r,i) => ({
+    ...r,
+    _rowId: r.id,
+  }));
+  buildAssigneeFilter(allRecords);
+  render();
+});
+</script>
+</body>
+</html>

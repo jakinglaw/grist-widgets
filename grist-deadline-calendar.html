@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deadline Calendar</title>
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;0,9..144,600;1,9..144,300&family=DM+Mono:wght@300;400;500&family=Karla:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ── Design direction: refined legal document aesthetic ──────
+   Cream + ink palette, Fraunces serif display, strict grid,
+   status colors as the only accent. Clean, purposeful, serious.
+   ─────────────────────────────────────────────────────────── */
+:root {
+  --ink:       #1c1c1a;
+  --ink-mid:   #3d3d39;
+  --ink-soft:  #6b6b64;
+  --ink-faint: #a0a098;
+  --cream:     #faf8f2;
+  --cream-mid: #f0ede3;
+  --cream-dark:#e4e0d4;
+  --rule:      #d8d4c8;
+  --white:     #ffffff;
+
+  /* Status palette */
+  --s-complete:  #2d6a4f;
+  --s-comp-bg:   #d8f3dc;
+  --s-urgent:    #9b2226;
+  --s-urg-bg:    #fce4e4;
+  --s-incomplete:#7a5c00;
+  --s-inc-bg:    #fff3cd;
+  --s-waiting:   #1a5276;
+  --s-wait-bg:   #dbeafe;
+  --s-cancelled: #6b6b64;
+  --s-canc-bg:   #ececec;
+  --s-overdue:   #9b2226;
+  --s-over-bg:   #fce4e4;
+
+  --today-ring: #1c5fa6;
+  --today-bg:   #eef5ff;
+
+  --serif: 'Fraunces', serif;
+  --mono:  'DM Mono', monospace;
+  --sans:  'Karla', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--cream); color: var(--ink); font-family: var(--sans); }
+body { display: flex; flex-direction: column; overflow: hidden; }
+
+/* ── Topbar ──────────────────────────── */
+.topbar {
+  background: var(--ink);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 44px;
+  flex-shrink: 0;
+}
+.tb-title {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--cream);
+  letter-spacing: .01em;
+  margin-right: 20px;
+  white-space: nowrap;
+}
+.tb-nav {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.nav-arrow {
+  background: none;
+  border: none;
+  color: var(--cream-mid);
+  cursor: pointer;
+  padding: 0 10px;
+  height: 44px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  transition: color .15s;
+  line-height: 1;
+}
+.nav-arrow:hover { color: #fff; }
+.period-label {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--cream);
+  min-width: 180px;
+  text-align: center;
+  letter-spacing: .02em;
+}
+.tb-today {
+  background: none;
+  border: 1px solid #444440;
+  color: var(--cream-mid);
+  border-radius: 3px;
+  padding: 3px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  margin-left: 8px;
+  transition: all .15s;
+  white-space: nowrap;
+}
+.tb-today:hover { border-color: #888; color: #fff; }
+.view-switcher {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.v-btn {
+  background: none;
+  border: none;
+  color: #888884;
+  padding: 4px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: all .15s;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.v-btn:hover  { color: var(--cream); }
+.v-btn.active { background: #3a3a36; color: var(--cream); }
+
+/* ── Filter bar ──────────────────────── */
+.filterbar {
+  background: var(--cream-mid);
+  border-bottom: 1px solid var(--rule);
+  padding: 6px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.fb-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  margin-right: 2px;
+}
+.f-chip {
+  padding: 2px 9px;
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  cursor: pointer;
+  border: 1px solid var(--rule);
+  background: var(--cream);
+  color: var(--ink-soft);
+  transition: all .12s;
+  white-space: nowrap;
+}
+.f-chip:hover { border-color: var(--ink-soft); color: var(--ink); }
+.f-chip.active { background: var(--ink); border-color: var(--ink); color: var(--cream); }
+
+.fb-assignee {
+  margin-left: auto;
+  background: var(--cream);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  outline: none;
+  cursor: pointer;
+}
+.fb-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+/* ── Calendar wrapper ────────────────── */
+#cal-root { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+
+/* ════════════════════════════════════════
+   MONTH VIEW
+   ════════════════════════════════════════ */
+.month-view { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+.dow-header {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  background: var(--cream-mid);
+  border-bottom: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+.dow-cell {
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--ink-faint);
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  border-right: 1px solid var(--rule);
+}
+.dow-cell:last-child { border-right: none; }
+
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  flex: 1;
+  overflow-y: auto;
+  align-content: start;
+}
+.month-day {
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding: 5px 6px 6px;
+  min-height: 90px;
+  cursor: pointer;
+  transition: background .1s;
+  position: relative;
+  overflow: hidden;
+}
+.month-day:nth-child(7n) { border-right: none; }
+.month-day:hover { background: var(--cream-dark); }
+.month-day.today { background: var(--today-bg); }
+.month-day.today .day-num { color: var(--today-ring); font-weight: 600; }
+.month-day.other-month { background: var(--cream-mid); }
+.month-day.other-month .day-num { color: var(--ink-faint); }
+
+.day-num-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.day-num {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-mid);
+  line-height: 1;
+  min-width: 18px;
+}
+.day-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 0px 5px;
+  border-radius: 8px;
+  line-height: 1.5;
+}
+/* count badge colors by worst status */
+.dc-urgent     { background: var(--s-urg-bg);  color: var(--s-urgent); }
+.dc-overdue    { background: var(--s-urg-bg);  color: var(--s-urgent); }
+.dc-incomplete { background: var(--s-inc-bg);  color: var(--s-incomplete); }
+.dc-waiting    { background: var(--s-wait-bg); color: var(--s-waiting); }
+.dc-complete   { background: var(--s-comp-bg); color: var(--s-complete); }
+.dc-mixed      { background: var(--cream-dark); color: var(--ink-soft); }
+
+.day-items { display: flex; flex-direction: column; gap: 2px; }
+.day-chip {
+  font-size: 10px;
+  font-family: var(--sans);
+  padding: 1px 5px;
+  border-radius: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: opacity .1s;
+}
+.day-chip:hover { opacity: .8; }
+.dc-s-complete   { background: var(--s-comp-bg);  color: var(--s-complete); }
+.dc-s-urgent     { background: var(--s-urg-bg);   color: var(--s-urgent); }
+.dc-s-incomplete { background: var(--s-inc-bg);   color: var(--s-incomplete); }
+.dc-s-waiting    { background: var(--s-wait-bg);  color: var(--s-waiting); }
+.dc-s-cancelled  { background: var(--s-canc-bg);  color: var(--s-cancelled); }
+.dc-s-overdue    { background: var(--s-urg-bg);   color: var(--s-urgent); }
+.more-chip {
+  font-size: 9px;
+  font-family: var(--mono);
+  color: var(--ink-faint);
+  padding: 0 5px;
+}
+
+/* ════════════════════════════════════════
+   WEEK VIEW
+   ════════════════════════════════════════ */
+.week-view { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.week-header {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  background: var(--cream-mid);
+  border-bottom: 2px solid var(--rule);
+  flex-shrink: 0;
+}
+.week-hcell {
+  padding: 8px 10px;
+  border-right: 1px solid var(--rule);
+  text-align: center;
+}
+.week-hcell:last-child { border-right: none; }
+.whc-dow {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  margin-bottom: 2px;
+}
+.whc-num {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 300;
+  color: var(--ink-mid);
+  line-height: 1;
+}
+.whc-num.today-num {
+  color: var(--today-ring);
+  font-weight: 500;
+}
+.whc-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 8px;
+  display: inline-block;
+}
+
+.week-body {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  flex: 1;
+  overflow-y: auto;
+  align-content: start;
+}
+.week-col {
+  border-right: 1px solid var(--rule);
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.week-col:last-child { border-right: none; }
+.week-col.today-col { background: var(--today-bg); }
+
+.week-item {
+  padding: 5px 7px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: transform .1s, box-shadow .1s;
+  border-left: 3px solid transparent;
+}
+.week-item:hover { transform: translateX(1px); box-shadow: 1px 1px 4px rgba(0,0,0,.08); }
+.wi-name { color: var(--ink); font-weight: 500; word-break: break-word; }
+.wi-meta { font-size: 9px; font-family: var(--mono); color: var(--ink-soft); margin-top: 2px; }
+/* Status colors for week items */
+.wi-complete   { background: var(--s-comp-bg);  border-left-color: var(--s-complete); }
+.wi-urgent     { background: var(--s-urg-bg);   border-left-color: var(--s-urgent); }
+.wi-overdue    { background: var(--s-urg-bg);   border-left-color: var(--s-urgent); }
+.wi-incomplete { background: var(--s-inc-bg);   border-left-color: var(--s-incomplete); }
+.wi-waiting    { background: var(--s-wait-bg);  border-left-color: var(--s-waiting); }
+.wi-cancelled  { background: var(--s-canc-bg);  border-left-color: var(--s-cancelled); opacity: .6; }
+
+/* ════════════════════════════════════════
+   DAY VIEW
+   ════════════════════════════════════════ */
+.day-view { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+.day-hdr {
+  padding: 12px 20px 10px;
+  border-bottom: 1px solid var(--rule);
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  background: var(--cream-mid);
+}
+.dv-date {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.dv-dow {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.dv-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.day-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.day-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--rule);
+  background: var(--white);
+  cursor: pointer;
+  transition: box-shadow .12s, transform .12s;
+}
+.day-list-item:hover { box-shadow: 0 2px 8px rgba(0,0,0,.07); transform: translateY(-1px); }
+.dli-status-bar {
+  width: 4px;
+  align-self: stretch;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.dli-body { flex: 1; min-width: 0; }
+.dli-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.3;
+  margin-bottom: 4px;
+}
+.dli-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dli-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+.dli-assigned {
+  font-size: 10px;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+}
+
+.day-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 200px;
+  color: var(--ink-faint);
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 14px;
+  gap: 6px;
+}
+.day-empty-icon { font-size: 28px; }
+
+/* ── Detail panel ────────────────────── */
+#detail-panel {
+  position: fixed;
+  top: 0; right: -340px;
+  width: 320px;
+  height: 100%;
+  background: var(--white);
+  border-left: 1px solid var(--rule);
+  box-shadow: -4px 0 20px rgba(0,0,0,.1);
+  transition: right .22s cubic-bezier(.4,0,.2,1);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#detail-panel.open { right: 0; }
+.dp-hdr {
+  padding: 14px 16px 12px;
+  background: var(--ink);
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.dp-date {
+  font-family: var(--serif);
+  font-size: 15px;
+  color: var(--cream);
+  flex: 1;
+}
+.dp-count-pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #3a3a36;
+  color: var(--cream-mid);
+}
+.dp-close {
+  background: none;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 0 0 8px;
+  transition: color .12s;
+}
+.dp-close:hover { color: var(--cream); }
+.dp-items { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+.dp-item {
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--rule);
+  cursor: pointer;
+  transition: box-shadow .12s;
+}
+.dp-item:hover { box-shadow: 0 1px 5px rgba(0,0,0,.07); }
+.dpi-name { font-size: 12px; font-weight: 500; color: var(--ink); margin-bottom: 4px; line-height: 1.3; }
+.dpi-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+.dpi-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+/* ── Loading / empty states ──────────── */
+#loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-faint);
+  font-size: 14px;
+}
+</style>
+</head>
+<body>
+
+<!-- Topbar -->
+<div class="topbar">
+  <span class="tb-title">Deadline Calendar</span>
+  <div class="tb-nav">
+    <button class="nav-arrow" onclick="navigate(-1)">&#8249;</button>
+    <span class="period-label" id="period-label"></span>
+    <button class="nav-arrow" onclick="navigate(1)">&#8250;</button>
+  </div>
+  <button class="tb-today" onclick="goToday()">Today</button>
+  <div class="view-switcher">
+    <button class="v-btn" data-view="Day"   onclick="setView('Day')">Day</button>
+    <button class="v-btn" data-view="Week"  onclick="setView('Week')">Week</button>
+    <button class="v-btn active" data-view="Month" onclick="setView('Month')">Month</button>
+  </div>
+</div>
+
+<!-- Filter bar -->
+<div class="filterbar">
+  <span class="fb-label">Status:</span>
+  <div class="f-chip active" data-sf="all"        onclick="setStatusFilter('all')">All</div>
+  <div class="f-chip" data-sf="urgent"    onclick="setStatusFilter('urgent')">⚠ Urgent</div>
+  <div class="f-chip" data-sf="incomplete" onclick="setStatusFilter('incomplete')">Incomplete</div>
+  <div class="f-chip" data-sf="waiting"   onclick="setStatusFilter('waiting')">Waiting</div>
+  <div class="f-chip" data-sf="complete"  onclick="setStatusFilter('complete')">Complete</div>
+  <div class="f-chip" data-sf="overdue"   onclick="setStatusFilter('overdue')">Overdue</div>
+  <select class="fb-assignee" id="assignee-filter" onchange="applyFilters()">
+    <option value="">All assignees</option>
+  </select>
+  <span class="fb-count" id="fb-count"></span>
+</div>
+
+<!-- Calendar root -->
+<div id="cal-root"><div id="loading">Loading deadlines…</div></div>
+
+<!-- Slide-in detail panel -->
+<div id="detail-panel">
+  <div class="dp-hdr">
+    <span class="dp-date" id="dp-date"></span>
+    <span class="dp-count-pill" id="dp-count-pill"></span>
+    <button class="dp-close" onclick="closeDetail()">×</button>
+  </div>
+  <div class="dp-items" id="dp-items"></div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────
+let allRecords  = [];
+let filtered    = [];
+let viewMode    = 'Month';
+let cursorDate  = new Date();
+let statusFilt  = 'all';
+let assigneeFilt= '';
+
+const TODAY = new Date();
+TODAY.setHours(0,0,0,0);
+
+// ── Helpers ────────────────────────────────────────────────
+function ymd(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth()+1).padStart(2,'0') + '-' +
+    String(d.getDate()).padStart(2,'0');
+}
+function toDate(v) {
+  if (!v && v !== 0) return null;
+  let d;
+  if (typeof v === 'number') d = new Date(v * 1000);
+  else d = new Date(v + (v.includes('T') ? '' : 'T00:00:00'));
+  return isNaN(d) ? null : d;
+}
+function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate()+n); return r; }
+function startOfWeek(d) {
+  const r = new Date(d);
+  r.setDate(r.getDate() - r.getDay());
+  r.setHours(0,0,0,0);
+  return r;
+}
+function sameDay(a, b) { return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate(); }
+
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DAYS   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const DAYS_S = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+// ── Status normalization ───────────────────────────────────
+const STATUS_PRIORITY = { overdue:6, urgent:5, incomplete:4, waiting:3, complete:2, cancelled:1 };
+
+function normalizeStatus(raw, dueDateStr) {
+  const s = (raw || '').toUpperCase().trim();
+  const dueDate = dueDateStr ? new Date(dueDateStr + 'T00:00:00') : null;
+  const overdue = dueDate && dueDate < TODAY;
+  if (s === 'NEEDS ATTENTION!' || s === 'NEEDS ATTENTION' || s === 'URGENT') return 'urgent';
+  if (s === 'COMPLETE' || s === 'COMPLETED')  return 'complete';
+  if (s === 'CANCELLED' || s === 'CANCELED')  return 'cancelled';
+  if (s === 'WAITING' || s === 'READY' || s === 'REQUESTED') return 'waiting';
+  if (s === 'INCOMPLETE') return overdue ? 'overdue' : 'incomplete';
+  return overdue ? 'overdue' : 'incomplete';
+}
+
+function statusClass(ns) {
+  return {
+    complete:'dc-s-complete', urgent:'dc-s-urgent', overdue:'dc-s-overdue',
+    incomplete:'dc-s-incomplete', waiting:'dc-s-waiting', cancelled:'dc-s-cancelled'
+  }[ns] || 'dc-s-incomplete';
+}
+function statusBg(ns) {
+  return { complete:'var(--s-comp-bg)', urgent:'var(--s-urg-bg)', overdue:'var(--s-urg-bg)',
+           incomplete:'var(--s-inc-bg)', waiting:'var(--s-wait-bg)', cancelled:'var(--s-canc-bg)' }[ns] || '';
+}
+function statusColor(ns) {
+  return { complete:'var(--s-complete)', urgent:'var(--s-urgent)', overdue:'var(--s-urgent)',
+           incomplete:'var(--s-incomplete)', waiting:'var(--s-waiting)', cancelled:'var(--s-cancelled)' }[ns] || '';
+}
+function statusLabel(ns) {
+  return { complete:'Complete', urgent:'⚠ Urgent', overdue:'Overdue',
+           incomplete:'Incomplete', waiting:'Waiting', cancelled:'Cancelled' }[ns] || ns;
+}
+function worstStatus(items) {
+  let w = 'complete', wp = 0;
+  for (const i of items) {
+    const p = STATUS_PRIORITY[i._ns] || 0;
+    if (p > wp) { w = i._ns; wp = p; }
+  }
+  return w;
+}
+function countBadgeClass(ns, count) {
+  if (!count) return '';
+  if (ns === 'urgent' || ns === 'overdue') return 'dc-urgent';
+  if (ns === 'incomplete')  return 'dc-incomplete';
+  if (ns === 'waiting')     return 'dc-waiting';
+  if (ns === 'complete')    return 'dc-complete';
+  return 'dc-mixed';
+}
+
+// ── Filter logic ───────────────────────────────────────────
+function setStatusFilter(sf) {
+  statusFilt = sf;
+  document.querySelectorAll('.f-chip').forEach(c =>
+    c.classList.toggle('active', c.dataset.sf === sf));
+  applyFilters();
+}
+function applyFilters() {
+  assigneeFilt = document.getElementById('assignee-filter').value;
+  filtered = allRecords.filter(r => {
+    if (assigneeFilt && r.assigned_to !== assigneeFilt) return false;
+    if (statusFilt === 'all') return true;
+    if (statusFilt === 'overdue') return r._ns === 'overdue';
+    if (statusFilt === 'urgent')  return r._ns === 'urgent';
+    return r._ns === statusFilt;
+  });
+  document.getElementById('fb-count').textContent =
+    filtered.length + ' deadline' + (filtered.length !== 1 ? 's' : '');
+  render();
+}
+
+// ── Build day map ──────────────────────────────────────────
+function buildDayMap(records) {
+  const map = {};
+  for (const r of records) {
+    if (!r.due_date_str) continue;
+    if (!map[r.due_date_str]) map[r.due_date_str] = [];
+    map[r.due_date_str].push(r);
+  }
+  return map;
+}
+
+// ── Navigation & view ──────────────────────────────────────
+function setView(v) {
+  viewMode = v;
+  document.querySelectorAll('.v-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.view === v));
+  closeDetail();
+  render();
+}
+function navigate(dir) {
+  if (viewMode === 'Month') {
+    cursorDate.setMonth(cursorDate.getMonth() + dir);
+  } else if (viewMode === 'Week') {
+    cursorDate.setDate(cursorDate.getDate() + dir * 7);
+  } else {
+    cursorDate.setDate(cursorDate.getDate() + dir);
+  }
+  closeDetail();
+  render();
+}
+function goToday() {
+  cursorDate = new Date(TODAY);
+  closeDetail();
+  render();
+}
+
+// ── Month period label ─────────────────────────────────────
+function updatePeriodLabel() {
+  if (viewMode === 'Month') {
+    document.getElementById('period-label').textContent =
+      MONTHS[cursorDate.getMonth()] + ' ' + cursorDate.getFullYear();
+  } else if (viewMode === 'Week') {
+    const s = startOfWeek(cursorDate);
+    const e = addDays(s, 6);
+    if (s.getMonth() === e.getMonth()) {
+      document.getElementById('period-label').textContent =
+        MONTHS[s.getMonth()] + ' ' + s.getDate() + ' – ' + e.getDate() + ', ' + s.getFullYear();
+    } else {
+      document.getElementById('period-label').textContent =
+        MONTHS[s.getMonth()].slice(0,3) + ' ' + s.getDate() + ' – ' +
+        MONTHS[e.getMonth()].slice(0,3) + ' ' + e.getDate() + ', ' + e.getFullYear();
+    }
+  } else {
+    document.getElementById('period-label').textContent =
+      DAYS[cursorDate.getDay()] + ',  ' +
+      MONTHS[cursorDate.getMonth()] + ' ' +
+      cursorDate.getDate() + ', ' + cursorDate.getFullYear();
+  }
+}
+
+// ════════════════════════════════════════════
+// MONTH RENDER
+// ════════════════════════════════════════════
+function renderMonth(dayMap) {
+  const year  = cursorDate.getFullYear();
+  const month = cursorDate.getMonth();
+  const first = new Date(year, month, 1);
+  const last  = new Date(year, month+1, 0);
+
+  // Start from Sunday of week containing first
+  let cur = new Date(first);
+  cur.setDate(cur.getDate() - cur.getDay());
+
+  // End after Saturday of week containing last
+  let end = new Date(last);
+  end.setDate(end.getDate() + (6 - end.getDay()));
+
+  let html = `<div class="month-view">
+    <div class="dow-header">
+      ${DAYS_S.map(d => `<div class="dow-cell">${d}</div>`).join('')}
+    </div>
+    <div class="month-grid">`;
+
+  while (cur <= end) {
+    const ds        = ymd(cur);
+    const items     = dayMap[ds] || [];
+    const count     = items.length;
+    const isToday   = sameDay(cur, TODAY);
+    const otherMon  = cur.getMonth() !== month;
+    const worst     = count ? worstStatus(items) : '';
+    const badgeCls  = countBadgeClass(worst, count);
+    const maxChips  = 3;
+    const dateNum   = cur.getDate();
+
+    let chipsHtml = '';
+    if (count > 0) {
+      const sorted = [...items].sort((a,b) =>
+        (STATUS_PRIORITY[b._ns]||0) - (STATUS_PRIORITY[a._ns]||0));
+      const show = sorted.slice(0, maxChips);
+      chipsHtml = show.map(it =>
+        `<div class="day-chip ${statusClass(it._ns)}" title="${it.label}">${it.label}</div>`
+      ).join('');
+      if (count > maxChips) {
+        chipsHtml += `<div class="more-chip">+${count - maxChips} more</div>`;
+      }
+    }
+
+    html += `<div class="month-day${isToday?' today':''}${otherMon?' other-month':''}"
+                  onclick="openDayDetail('${ds}', ${cur.getTime()})">
+      <div class="day-num-row">
+        <span class="day-num">${dateNum}</span>
+        ${count ? `<span class="day-count ${badgeCls}">${count}</span>` : ''}
+      </div>
+      <div class="day-items">${chipsHtml}</div>
+    </div>`;
+
+    cur = addDays(cur, 1);
+  }
+
+  html += '</div></div>';
+  return html;
+}
+
+// ════════════════════════════════════════════
+// WEEK RENDER
+// ════════════════════════════════════════════
+function renderWeek(dayMap) {
+  const start = startOfWeek(cursorDate);
+
+  let headerCells = '';
+  let bodyCols    = '';
+
+  for (let i = 0; i < 7; i++) {
+    const day     = addDays(start, i);
+    const ds      = ymd(day);
+    const items   = dayMap[ds] || [];
+    const count   = items.length;
+    const isToday = sameDay(day, TODAY);
+    const worst   = count ? worstStatus(items) : '';
+    const badgeCls= countBadgeClass(worst, count);
+
+    headerCells += `<div class="week-hcell${isToday?' today-hcell':''}">
+      <div class="whc-dow">${DAYS_S[day.getDay()]}</div>
+      <div class="whc-num${isToday?' today-num':''}">${day.getDate()}</div>
+      ${count ? `<span class="whc-count ${badgeCls}">${count} due</span>` : ''}
+    </div>`;
+
+    const sorted = [...items].sort((a,b) =>
+      (STATUS_PRIORITY[b._ns]||0) - (STATUS_PRIORITY[a._ns]||0));
+
+    const itemsHtml = sorted.map(it => `
+      <div class="week-item wi-${it._ns}" onclick="selectRow(${it.id})" title="${it.label}">
+        <div class="wi-name">${it.label}</div>
+        ${it.assigned_to ? `<div class="wi-meta">${it.assigned_to}</div>` : ''}
+      </div>`).join('');
+
+    bodyCols += `<div class="week-col${isToday?' today-col':''}"
+                      onclick="openDayDetail('${ds}', ${day.getTime()})">
+      ${itemsHtml || ''}
+    </div>`;
+  }
+
+  return `<div class="week-view">
+    <div class="week-header">${headerCells}</div>
+    <div class="week-body">${bodyCols}</div>
+  </div>`;
+}
+
+// ════════════════════════════════════════════
+// DAY RENDER
+// ════════════════════════════════════════════
+function renderDay(dayMap) {
+  const ds      = ymd(cursorDate);
+  const items   = dayMap[ds] || [];
+  const isToday = sameDay(cursorDate, TODAY);
+
+  const sorted = [...items].sort((a,b) =>
+    (STATUS_PRIORITY[b._ns]||0) - (STATUS_PRIORITY[a._ns]||0));
+
+  const listHtml = sorted.length ? sorted.map(it => `
+    <div class="day-list-item" onclick="selectRow(${it.id})">
+      <div class="dli-status-bar" style="background:${statusColor(it._ns)}"></div>
+      <div class="dli-body">
+        <div class="dli-name">${it.label}</div>
+        <div class="dli-meta">
+          <span class="dli-tag" style="background:${statusBg(it._ns)};color:${statusColor(it._ns)}">${statusLabel(it._ns)}</span>
+          ${it.assigned_to ? `<span class="dli-assigned">${it.assigned_to}</span>` : ''}
+          ${it.case_name ? `<span class="dli-assigned">${it.case_name}</span>` : ''}
+        </div>
+      </div>
+    </div>`).join('')
+  : `<div class="day-empty"><div class="day-empty-icon">✓</div><div>No deadlines due this day</div></div>`;
+
+  const dateStr = DAYS[cursorDate.getDay()] + ', ' +
+    MONTHS[cursorDate.getMonth()] + ' ' + cursorDate.getDate() +
+    ', ' + cursorDate.getFullYear();
+
+  return `<div class="day-view">
+    <div class="day-hdr">
+      <span class="dv-date">${dateStr}</span>
+      ${isToday ? `<span class="dv-dow" style="color:var(--today-ring)">Today</span>` : ''}
+      <span class="dv-count">${items.length} deadline${items.length !== 1 ? 's' : ''}</span>
+    </div>
+    <div class="day-list">${listHtml}</div>
+  </div>`;
+}
+
+// ── Master render ──────────────────────────────────────────
+function render() {
+  updatePeriodLabel();
+  const dayMap = buildDayMap(filtered);
+  const root   = document.getElementById('cal-root');
+
+  if      (viewMode === 'Month') root.innerHTML = renderMonth(dayMap);
+  else if (viewMode === 'Week')  root.innerHTML = renderWeek(dayMap);
+  else                           root.innerHTML = renderDay(dayMap);
+}
+
+// ── Detail panel ───────────────────────────────────────────
+function openDayDetail(dateStr, ts) {
+  const d       = new Date(ts);
+  const items   = buildDayMap(filtered)[dateStr] || [];
+  if (!items.length) { closeDetail(); return; }
+
+  const dateLabel = DAYS[d.getDay()] + ', ' +
+    MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
+
+  document.getElementById('dp-date').textContent       = dateLabel;
+  document.getElementById('dp-count-pill').textContent = items.length + ' due';
+
+  const sorted = [...items].sort((a,b) =>
+    (STATUS_PRIORITY[b._ns]||0) - (STATUS_PRIORITY[a._ns]||0));
+
+  document.getElementById('dp-items').innerHTML = sorted.map(it => `
+    <div class="dp-item" onclick="selectRow(${it.id})"
+         style="border-left:3px solid ${statusColor(it._ns)}">
+      <div class="dpi-name">${it.label}</div>
+      <div class="dpi-tags">
+        <span class="dpi-tag" style="background:${statusBg(it._ns)};color:${statusColor(it._ns)}">${statusLabel(it._ns)}</span>
+        ${it.assigned_to ? `<span class="dpi-tag" style="background:var(--cream-mid);color:var(--ink-soft)">${it.assigned_to}</span>` : ''}
+        ${it.case_name ? `<span class="dpi-tag" style="background:var(--cream-mid);color:var(--ink-soft)">${it.case_name}</span>` : ''}
+      </div>
+    </div>`).join('');
+
+  document.getElementById('detail-panel').classList.add('open');
+}
+function closeDetail() {
+  document.getElementById('detail-panel').classList.remove('open');
+}
+function selectRow(id) {
+  if (id != null) grist.setCursorPos({ rowId: id });
+}
+
+// Close panel on outside click
+document.addEventListener('click', e => {
+  const panel = document.getElementById('detail-panel');
+  if (panel.classList.contains('open') &&
+      !panel.contains(e.target) &&
+      !e.target.closest('.month-day') &&
+      !e.target.closest('.week-col') &&
+      !e.target.closest('.day-chip')) {
+    closeDetail();
+  }
+});
+
+// ── Assignee filter population ─────────────────────────────
+function buildAssigneeFilter(records) {
+  const names = [...new Set(records.map(r => r.assigned_to).filter(Boolean))].sort();
+  const sel   = document.getElementById('assignee-filter');
+  while (sel.options.length > 1) sel.remove(1);
+  names.forEach(n => {
+    const o = document.createElement('option');
+    o.value = o.textContent = n;
+    sel.appendChild(o);
+  });
+}
+
+// ── Grist integration ──────────────────────────────────────
+grist.ready({
+  columns: [
+    { name:'due_date',    title:'Due Date',        type:'Date',    optional:false },
+    { name:'label',       title:'Deadline Name',   type:'Text',    optional:false },
+    { name:'status',      title:'Status',          type:'Text',    optional:true  },
+    { name:'assigned_to', title:'Assigned To',     type:'Text',    optional:true  },
+    { name:'case_name',   title:'Case / Matter',   type:'Text',    optional:true  },
+  ],
+  requiredAccess: 'read table',
+});
+
+grist.onRecords(function(records, mappings) {
+  document.getElementById('loading').style.display = 'none';
+
+  allRecords = (grist.mapColumnNames(records, mappings) || records).map(r => {
+    let dateStr = null;
+    if (r.due_date !== null && r.due_date !== undefined) {
+      const d = toDate(r.due_date);
+      if (d) dateStr = ymd(d);
+    }
+    const ns = normalizeStatus(r.status, dateStr);
+    return { ...r, id: r.id, due_date_str: dateStr, _ns: ns,
+             label: r.label || r.deadline_name || r.Deadline_Name || 'Unnamed' };
+  }).filter(r => r.due_date_str);
+
+  buildAssigneeFilter(allRecords);
+  applyFilters();
+});
+</script>
+</body>
+</html>
